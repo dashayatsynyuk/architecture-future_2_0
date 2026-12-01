@@ -1,0 +1,74 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Диаграмма контейнеров целевой архитектуры «Будущее 2.0»
+
+Person(analyst, "Бизнес-аналитик / Сотрудник ГО", "Строит отчёты в режиме Self-Service в рамках прав доступа")
+Person(doctor, "Врач / Оператор клиники", "Работает с медкартами и диагностикой")
+Person(client, "Клиент экосистемы", "Пользуется медицинскими и финтех-услугами")
+
+System_Boundary(cloud, "Облачная инфраструктура «Будущее 2.0»") {
+
+    System_Boundary(domain_med, "Домен: Клиники (Медицина)") {
+        Container(med_ui, "Веб-портал клиники", "React / Web", "Замена легаси PowerBuilder")
+        Container(med_core, "Медицинская система (EHR)", "Java / PostgreSQL", "Операционное хранение медкарт, историй болезни и снимков (изолированный контур ИБ)")
+    }
+
+    System_Boundary(domain_fintech, "Домен: Финтех (Банк)") {
+        Container(ft_services, "Финтех-сервисы", "Golang, Java", "Кредиты, счета, транзакции")
+        ContainerDb(ft_db, "БД Финтеха", "PostgreSQL / Oracle", "Операционные финансовые данные")
+    }
+
+    System_Boundary(domain_ai, "Домен: ИИ-сервисы") {
+        Container(ai_services, "ИИ-модели диагностики", "Python", "Анализ снимков и медданных")
+        ContainerDb(ai_db, "БД ИИ-сервисов", "PostgreSQL / Vector DB", "Метаданные моделей и обезличенные датасеты")
+    }
+
+    System_Boundary(domain_new, "Новые домены (Фарма / Производство электроники)") {
+        Container(new_services, "Сервисы новых бизнесов", "REST / gRPC", "Подключаются как независимые поставщики данных")
+    }
+
+    System_Boundary(integration, "Интеграционный слой") {
+        ContainerQueue(kafka, "Брокер сообщений", "Apache Kafka", "Асинхронный обмен событиями между доменами (замена ESB Camel)")
+    }
+
+    System_Boundary(data_platform, "Единая платформа данных (Data Lakehouse & Self-Service)") {
+        Container(airflow, "Оркестратор пайплайнов", "Apache Airflow", "Управление ETL/ELT, контроль качества данных (DQ), расписание")
+        ContainerDb(s3_lake, "Облачное хранилище данных", "S3 + Apache Iceberg", "Хранение сотен ТБ данных в открытом формате (Bronze/Silver/Gold). Без медкарт!")
+        Container(nessie, "Каталог и версионирование данных", "Project Nessie", "Git-подобный контроль версий таблиц (ветки, теги, транзакционность, аудит)")
+        Container(dremio, "Семантический слой и движок запросов", "Dremio", "Единая точка доступа (Self-Service), федеративные запросы, ускорение (Reflections), RBAC/FGAC")
+        Container(bi_portal, "Портал самообслуживания (BI)", "Power BI / Apache Superset", "Конструктор отчётов для бизнес-пользователей")
+    }
+}
+
+' Взаимодействия пользователей
+Rel(doctor, med_ui, "Ведёт приём, смотрит снимки", "HTTPS")
+Rel(client, ft_services, "Оформляет кредиты, оплачивает услуги", "HTTPS")
+Rel(analyst, bi_portal, "Создаёт и смотрит отчёты", "HTTPS")
+
+' Взаимодействия внутри доменов и через Kafka
+Rel(med_ui, med_core, "API запросы", "REST")
+Rel(ft_services, ft_db, "Чтение/Запись", "JDBC")
+Rel(ai_services, ai_db, "Чтение/Запись", "SQL")
+
+Rel(med_core, kafka, "Публикует события (обезличенные метаданные, инвентаризация)", "Avro/Protobuf")
+Rel(ft_services, kafka, "Публикует финансовые события", "Avro/Protobuf")
+Rel(ai_services, kafka, "Читает обезличенные медданные, публикует метрики", "Avro/Protobuf")
+Rel(new_services, kafka, "Интеграция по контрактам данных", "Avro/Protobuf")
+
+' Работа платформы данных
+Rel(airflow, kafka, "Вычитывает потоки и батчи", "Kafka Consumer")
+Rel(airflow, ft_db, "Инкрементальная выгрузка (CDC)", "JDBC")
+Rel(airflow, med_core, "Выгрузка операционных данных (кроме медкарт)", "JDBC")
+Rel(airflow, new_services, "Выгрузка данных новых доменов", "API/JDBC")
+
+Rel(airflow, s3_lake, "Записывает в слои Bronze -> Silver -> Gold", "S3 API / Iceberg")
+Rel(airflow, nessie, "Фиксирует коммиты версий таблиц", "REST API")
+
+Rel(dremio, nessie, "Читает метаданные и ветки данных", "REST API")
+Rel(dremio, s3_lake, "Выполняет быстрые распределённые запросы", "S3 API / Parquet")
+Rel(bi_portal, dremio, "SQL-запросы от пользователей (Self-Service)", "Arrow Flight / JDBC")
+
+@enduml

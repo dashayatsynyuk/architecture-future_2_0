@@ -1,0 +1,6 @@
+cloud_id            = "b1gfigo6cakcsctk8lua"
+folder_id           = "b1gqusqol2e3unnjm1l3"
+zone                = "ru-central1-d"
+environment         = "prod"
+ssh_public_key_path = "~/.ssh/id_rsa.pub"
+image_id            = "fd80bm0rh4rkepi5ksdi"

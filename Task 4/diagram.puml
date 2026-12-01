@@ -1,0 +1,46 @@
+@startuml
+title Компонентная схема развёртывания облачной инфраструктуры (IaaS + Terraform)
+
+skinparam componentStyle rectangle
+
+package "Управляется через Terraform (IaC)" #E8F5E9 {
+    node "VPC Network (10.10.0.0/16)" {
+        
+        package "Public Subnet (10.10.1.0/24)" {
+            component "NAT Gateway" as nat
+            component "Bastion / VPN Host\n(2 vCPU, 4 GB RAM, 20 GB SSD)" as bastion
+        }
+
+        package "Private Subnet: Data Platform (10.10.2.0/24)" {
+            component "VM: Dremio Coordinator & Executor\n(8 vCPU, 32 GB RAM, 200 GB NVMe)" as vm_dremio
+            component "VM: Airflow + Project Nessie\n(4 vCPU, 16 GB RAM, 100 GB SSD)" as vm_airflow
+        }
+
+        package "Private Subnet: Integration (10.10.3.0/24)" {
+            component "VM: Apache Kafka Broker\n(4 vCPU, 16 GB RAM, 300 GB SSD)" as vm_kafka
+        }
+    }
+
+    database "Object Storage (S3 Bucket)\nData Lakehouse (Iceberg)" as s3
+    component "Security Groups & IAM Roles" as sg
+}
+
+package "Разворачивается / настраивается вручную или через CI/CD поверх IaaS" #FFF3E0 {
+    component "Docker Compose / Ansible Playbooks\n(Запуск контейнеров Dremio, Airflow, Nessie)" as ansible
+    component "Секреты и сертификаты TLS\n(HashiCorp Vault / KMS)" as secrets
+    component "Бизнес-логика DAG-ов и витрины Dremio" as biz_logic
+}
+
+bastion --> nat : Выход в интернет
+vm_dremio --> nat : Обновления пакетов (Outbound)
+vm_airflow --> nat : Обновления пакетов (Outbound)
+vm_kafka --> nat : Обновления пакетов (Outbound)
+
+vm_dremio <--> s3 : Чтение/запись Parquet (S3 API)
+vm_airflow <--> s3 : Запись данных Iceberg (S3 API)
+vm_airflow <--> vm_kafka : Вычитка событий
+sg -up- vm_dremio : Правила фильтрации трафика
+ansible ..> vm_dremio : Деплой ПО
+secrets ..> vm_airflow : Передача паролей БД/S3
+
+@enduml

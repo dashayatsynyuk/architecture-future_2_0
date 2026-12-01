@@ -1,0 +1,58 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Dynamic.puml
+
+title Data Flow Diagram (DFD): Потоки данных между доменами «Будущее 2.0»
+
+Container_Boundary(med, "Домен: Клиники") {
+    Component(ehr, "Медицинская система (EHR)", "Java / PostgreSQL")
+    Component(pacs, "Хранилище снимков (PACS)", "S3 Encrypted")
+}
+
+Container_Boundary(ai, "Домен: ИИ-сервисы") {
+    Component(ai_worker, "Сервис ИИ-диагностики", "Python / ML")
+}
+
+Container_Boundary(fintech, "Домен: Финтех") {
+    Component(ft_core, "Банковское ядро и кредиты", "Go / Java / PostgreSQL")
+}
+
+Container_Boundary(partners, "Домен: Партнёры (Фарма / Электроника)") {
+    Component(partner_gw, "API-шлюз партнёров", "REST / gRPC")
+}
+
+ContainerQueue(kafka, "Apache Kafka", "Событийная шина (Data Contracts)")
+
+Container_Boundary(platform, "Платформа данных (Data Lakehouse)") {
+    Component(airflow, "Apache Airflow", "Оркестрация и DQ-проверки")
+    ComponentDb(lake, "S3 + Iceberg + Nessie", "Версионируемое хранилище (Bronze/Silver/Gold)")
+    Component(dremio, "Dremio", "Семантический слой и RBAC")
+    Component(bi, "Портал Self-Service (BI)", "Конструктор отчётов")
+}
+
+Person(analyst, "Бизнес-аналитик / Менеджер", "Головной офис / Клиники / Банк")
+
+' Сценарий 1: ИИ-анализ медицинских данных (изолированный контур)
+Rel(ehr, pacs, "1. Загружает снимок пациента")
+Rel(ehr, kafka, "2. Событие: Запрос на ИИ-анализ (ID обезличен)")
+Rel(kafka, ai_worker, "3. Читает задачу на анализ")
+Rel(ai_worker, pacs, "4. Читает обезличенный снимок по временной ссылке")
+Rel(ai_worker, kafka, "5. Публикует результат ИИ-заключения и метрики точности")
+Rel(kafka, ehr, "6. Врач получает подсказку ИИ в карточке приёма")
+
+' Сценарий 2: Интеграция нового финтех-сервиса (оплата/кредит на лечение)
+Rel(ehr, kafka, "7. Событие: Сформирован план лечения и счёт")
+Rel(kafka, ft_core, "8. Автоматический скоринг и предложение рассрочки")
+Rel(ft_core, kafka, "9. Событие: Кредит одобрен / Оплата проведена")
+
+' Сценарий 3: Интеграция партнёров (Фарма / Оборудование)
+Rel(partner_gw, kafka, "10. События: Остатки лекарств, телеметрия оборудования")
+
+' Сценарий 4: Наполнение витрины самообслуживания (БЕЗ медкарт!)
+Rel(kafka, airflow, "11. Потоковая вычитка бизнес-событий (кроме медкарт/снимков)")
+Rel(ft_core, airflow, "12. CDC-выгрузка агрегированных финансовых транзакций")
+Rel(airflow, lake, "13. Запись в ветку Nessie (etl-branch) -> DQ проверка -> Merge в main")
+Rel(lake, dremio, "14. Чтение версионированных таблиц Iceberg")
+Rel(dremio, bi, "15. Быстрые SQL-запросы (Reflections) с учётом прав доступа")
+Rel(bi, analyst, "16. Самостоятельное построение отчётов за секунды")
+
+@enduml
